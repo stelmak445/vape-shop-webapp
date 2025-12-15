@@ -1,0 +1,129 @@
+import telebot
+from telebot import types
+import json
+
+# ⚙️ КОНФИГУРАЦИЯ И КОНСТАНТЫ
+
+API_TOKEN = '8449812516:AAHPMWLrSZ5WfwNTkUdJ_aGeEawRBnZzH6U'
+bot = telebot.TeleBot(API_TOKEN)
+
+LINK_TGK = "https://t.me/vape_minsk_sk"
+# !!! ВАЖНО: Замените эту ссылку на реальный HTTPS адрес файла vape_shop_menu.html
+LINK_WEBAPP_SHOP = "https://my-order-domain.com/vape_shop_menu.html"
+
+USERNAME_MANAGER = "@Manager_vape_sk1"
+MANAGER_CHAT_ID = 968046691
+
+user_orders = {}
+
+
+# --- ВСПОМОГАТЕЛЬНЫЕ ФУНКЦИИ ---
+
+def create_reply_keyboard():
+    """Создает и возвращает клавиатуру Главного меню (Reply Keyboard) с WebApp."""
+    markup = types.ReplyKeyboardMarkup(resize_keyboard=True)
+
+    # Кнопка "Каталог" теперь открывает WebApp с каталогом
+    web_app_info = types.WebAppInfo(url=LINK_WEBAPP_SHOP)
+    btn_webapp_shop = types.KeyboardButton('🛍️ Каталог и Заказ', web_app=web_app_info)
+
+    # Оставшиеся кнопки
+    btn_tgk = types.KeyboardButton('📣 Наш ТГК')
+    btn_manager = types.KeyboardButton('🧑‍💻 Связь с менеджером')
+
+    markup.row(btn_webapp_shop)
+    markup.row(btn_tgk, btn_manager)
+    return markup
+
+
+def set_bot_commands():
+    commands = [
+        types.BotCommand("/start", "🤖 Запустить бота / Главное меню"),
+        types.BotCommand("/help", "❓ Помощь")
+    ]
+    bot.set_my_commands(commands)
+
+
+set_bot_commands()
+
+
+# --- 🏠 ОСНОВНОЕ МЕНЮ И ПРИВЕТСТВИЕ ---
+
+@bot.message_handler(commands=['start', 'help'])
+def send_welcome(message):
+    user_name = message.from_user.first_name if message.from_user.first_name else 'Пользователь'
+
+    welcome_text = (
+        f"👋 Привет, **{user_name}**!\n"
+        f"Нажмите '🛍️ Каталог и Заказ' для просмотра ассортимента и оформления покупки."
+    )
+    bot.send_message(message.chat.id, welcome_text, parse_mode='Markdown')
+
+    menu_text = "Выберите нужное действие в меню ниже:"
+    markup = create_reply_keyboard()
+    bot.send_message(message.chat.id, menu_text, reply_markup=markup)
+
+
+# --- 🔗 ОБРАБОТКА КНОПОК МЕНЮ (Ссылки) ---
+
+@bot.message_handler(func=lambda message: message.text == '📣 Наш ТГК')
+def handle_tgk_link(message):
+    markup = types.InlineKeyboardMarkup()
+    btn_tgk = types.InlineKeyboardButton("Перейти в Наш ТГК", url=LINK_TGK)
+    markup.add(btn_tgk)
+    bot.send_message(message.chat.id, "📢 Подписывайся на наш Telegram-канал, чтобы быть в курсе всех новостей и акций!",
+                     reply_markup=markup)
+
+
+@bot.message_handler(func=lambda message: message.text == '🧑‍💻 Связь с менеджером')
+def handle_manager_link(message):
+    markup = types.InlineKeyboardMarkup()
+    manager_url = f"t.me/{USERNAME_MANAGER.replace('@', '')}"
+    btn_manager = types.InlineKeyboardButton("Написать менеджеру", url=manager_url)
+    markup.add(btn_manager)
+    bot.send_message(message.chat.id,
+                     "🧑‍💻 Если у вас возникли вопросы, вы всегда можете связаться с нашим менеджером:",
+                     reply_markup=markup)
+
+
+# --- ЭХО-ОТВЕТ И ЗАГЛУШКА ДЛЯ WEBAPP ---
+
+@bot.message_handler(content_types=['text', 'web_app_data'])
+def handle_other_messages(message):
+    # 1. Обработка данных, полученных с WebApp (если кнопка "Заказать" была бы активна)
+    if message.web_app_data:
+        raw_data = message.web_app_data.data
+
+        try:
+            order_data = json.loads(raw_data)
+
+            final_message = (
+                "✅ **НОВЫЙ ЗАКАЗ ЧЕРЕЗ WEBAPP!**\n\n"
+                f"👤 **Клиент:** {order_data.get('name', 'N/A')}\n"
+                # ... полная структура заказа
+            )
+            bot.send_message(MANAGER_CHAT_ID, final_message, parse_mode='Markdown')
+            bot.send_message(message.chat.id, "🎉 Ваш заказ успешно принят!", reply_markup=create_reply_keyboard())
+
+        except json.JSONDecodeError:
+            print(f"Ошибка JSON при получении заказа от ID {message.from_user.id}")
+            bot.send_message(message.chat.id, "❌ Произошла ошибка при обработке заказа.",
+                             reply_markup=create_reply_keyboard())
+
+        return
+
+    # 2. Эхо-ответ
+    if message.text not in ['🛍️ Каталог и Заказ', '📣 Наш ТГК', '🧑‍💻 Связь с менеджером']:
+        menu_text = "🤷‍♂️ Я не понимаю эту команду. Пожалуйста, воспользуйтесь кнопками в Главном меню."
+        markup = create_reply_keyboard()
+        bot.send_message(message.chat.id, menu_text, reply_markup=markup)
+
+
+# --- ЗАПУСК ---
+
+if __name__ == '__main__':
+    print("Бот запущен...")
+    try:
+        bot.infinity_polling()
+    except Exception as e:
+        print(f"Ошибка polling: {e}")
